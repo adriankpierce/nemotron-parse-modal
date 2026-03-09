@@ -1,36 +1,38 @@
-"""Nemotron Parse v1.2 — document parsing via vLLM on Modal.
+"""FireRed-OCR-2B — document parsing via vLLM on Modal.
 
-Deploy:  modal deploy serve.py
-Dev:     modal serve serve.py
-Test:    modal run serve.py
+Deploy:  modal deploy models/firered/serve.py
+Dev:     modal serve models/firered/serve.py
+Test:    modal run models/firered/serve.py
 """
+
+from pathlib import Path
 
 import modal
 
-MODEL_NAME = "nvidia/NVIDIA-Nemotron-Parse-v1.2"
+_DIR = Path(__file__).resolve().parent
+
+MODEL_NAME = "FireRedTeam/FireRed-OCR"
 VLLM_PORT = 8000
 MINUTES = 60
-CHAT_TEMPLATE_PATH = "/chat_template.jinja"
 
-# --- Container image (vLLM 0.14.1 with Nemotron Parse support) ---
+# --- Container image (vLLM 0.14.1, Qwen3-VL natively supported) ---
 vllm_image = (
-    modal.Image.from_dockerfile("Dockerfile")
+    modal.Image.from_dockerfile(str(_DIR / "Dockerfile"))
     .entrypoint([])
     .run_commands(
         # Modal's setup downgrades typing_extensions & protobuf — fix them
         "find / -name 'typing_extensions*' -not -path '*/src/*' 2>/dev/null -delete || true",
-        "pip install 'typing_extensions==4.15.0' 'protobuf>=6.30.0,<7'",
+        "pip install --force-reinstall --no-deps 'typing_extensions==4.15.0' 'protobuf>=6.30.0,<7'",
         "python3 -c \"import typing_extensions; print(typing_extensions.__file__)\"",
     )
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
-    .add_local_file("chat_template.jinja", CHAT_TEMPLATE_PATH)
 )
 
 # --- Persistent volumes (model weights + compilation cache) ---
 hf_cache = modal.Volume.from_name("huggingface-cache", create_if_missing=True)
 vllm_cache = modal.Volume.from_name("vllm-cache", create_if_missing=True)
 
-app = modal.App("nemotron-parse")
+app = modal.App("firered-ocr")
 
 
 @app.function(
@@ -56,8 +58,7 @@ def serve():
         "--max-num-seqs", "8",
         "--limit-mm-per-prompt", '{"image": 1}',
         "--trust-remote-code",
-        "--attention-backend", "TRITON_ATTN",
-        "--chat-template", CHAT_TEMPLATE_PATH,
+        "--max-model-len", "32768",
         "--host", "0.0.0.0",
         "--port", str(VLLM_PORT),
     ]
